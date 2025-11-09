@@ -1,81 +1,117 @@
+// index.js
 import http from "http";
 import { Command } from "commander";
 import fs from "fs";
 import path from "path";
-import { promises as fsp } from "fs";
 import superagent from "superagent";
+
+const { promises: fsp } = fs;
+
+// =============================
+// 1. Обробка аргументів командного рядка
+// =============================
 const program = new Command();
 
 program
-  .requiredOption("-h, --host <host>", "Server host")
-  .requiredOption("-p, --port <port>", "Server port")
-  .requiredOption("-c, --cache <path>", "Cache directory");
+  .requiredOption("-h, --host <host>", "Host address")
+  .requiredOption("-p, --port <port>", "Port number")
+  .requiredOption("-c, --cache <path>", "Cache directory path");
 
 program.parse(process.argv);
 const options = program.opts();
 
-// створення кеш директорії, якщо немає
+// =============================
+// 2. Перевірка та створення директорії кешу
+// =============================
 if (!fs.existsSync(options.cache)) {
   fs.mkdirSync(options.cache, { recursive: true });
+  console.log(`Створено теку кешу: ${options.cache}`);
 }
 
-const server = http.createServer((req, res) => {
-  res.writeHead(200, { "Content-Type": "text/plain" });
-  res.end("Proxy server running!");
-});
+// =============================
+// 3. Допоміжна функція для отримання шляху файлу
+// =============================
+const getFilePath = (code) => path.join(options.cache, `${code}.jpg`);
 
-server.listen(options.port, options.host, () => {
-  console.log(`Server running at http://${options.host}:${options.port}/`);
-});
+// =============================
+// 4. Основна логіка обробки запитів
+// =============================
+const server = http.createServer(async (req, res) => {
+  const method = req.method;
+  const code = req.url.slice(1); // Наприклад: /200 → "200"
+  const targetPath = getFilePath(code);
 
-
-const filePath = (code) => path.join(options.cache, `${code}.jpg`);
-
-server.on("request", async (req, res) => {
-  const code = req.url.slice(1); // наприклад /200 → 200
-  const target = filePath(code);
+  // Ігноруємо запити без коду (наприклад, /)
+  if (!code) {
+    res.writeHead(400, { "Content-Type": "text/plain" });
+    res.end("Bad Request: потрібно вказати код, напр. /200");
+    return;
+  }
 
   try {
-    if (req.method === "GET") {
-      const data = await fsp.readFile(target);
-      res.writeHead(200, { "Content-Type": "image/jpeg" });
-      res.end(data);
-    } else if (req.method === "PUT") {
+    if (method === "GET") {
+      // ============================================
+      //  GET — отримання картинки з кешу або http.cat
+      // ============================================
+      try {
+        const data = await fsp.readFile(targetPath);
+        res.writeHead(200, { "Content-Type": "image/jpeg" });
+        res.end(data);
+        console.log(`Відправлено з кешу: ${code}`);
+      } catch {
+        console.log(`Кеш відсутній. Отримую з http.cat/${code} ...`);
+        try {
+          const response = await superagent.get(`https://http.cat/${code}`);
+          const imgBuffer = response.body;
+
+          await fsp.writeFile(targetPath, imgBuffer);
+          res.writeHead(200, { "Content-Type": "image/jpeg" });
+          res.end(imgBuffer);
+          console.log(`Завантажено та збережено: ${code}`);
+        } catch {
+          res.writeHead(404, { "Content-Type": "text/plain" });
+          res.end("Not Found");
+          console.log(`Не знайдено на http.cat: ${code}`);
+        }
+      }
+    } else if (method === "PUT") {
+      // ============================================
+      //  PUT — записати або замінити картинку в кеші
+      // ============================================
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
-      await fsp.writeFile(target, Buffer.concat(chunks));
-      res.writeHead(201);
+      const buffer = Buffer.concat(chunks);
+      await fsp.writeFile(targetPath, buffer);
+      res.writeHead(201, { "Content-Type": "text/plain" });
       res.end("Created");
-    } else if (req.method === "DELETE") {
-      await fsp.unlink(target);
-      res.writeHead(200);
+      console.log(`Збережено/оновлено файл: ${code}`);
+    } else if (method === "DELETE") {
+      // ============================================
+      //  DELETE — видалити файл із кешу
+      // ============================================
+      await fsp.unlink(targetPath);
+      res.writeHead(200, { "Content-Type": "text/plain" });
       res.end("Deleted");
+      console.log(`Видалено файл: ${code}`);
     } else {
-      res.writeHead(405);
+      // ============================================
+      //  Інші методи — не дозволені
+      // ============================================
+      res.writeHead(405, { "Content-Type": "text/plain" });
       res.end("Method Not Allowed");
+      console.log(`Метод ${method} не дозволено`);
     }
-  } catch {
-    res.writeHead(404);
-    res.end("Not Found");
+  } catch (err) {
+    res.writeHead(500, { "Content-Type": "text/plain" });
+    res.end("Internal Server Error");
+    console.error("Помилка:", err.message);
   }
 });
 
-
-
-if (req.method === "GET") {
-  try {
-    const data = await fsp.readFile(target);
-    res.writeHead(200, { "Content-Type": "image/jpeg" });
-    res.end(data);
-  } catch {
-    try {
-      const response = await superagent.get(`https://http.cat/${code}`);
-      await fsp.writeFile(target, response.body);
-      res.writeHead(200, { "Content-Type": "image/jpeg" });
-      res.end(response.body);
-    } catch {
-      res.writeHead(404);
-      res.end("Not Found");
-    }
-  }
-}
+// =============================
+// 5. Запуск сервера
+// =============================
+server.listen(options.port, options.host, () => {
+  console.log(`Сервер запущено на http://${options.host}:${options.port}`);
+  console.log(`🗂 Кеш директорія: ${options.cache}`);
+});

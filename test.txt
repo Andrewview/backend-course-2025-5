@@ -1,8 +1,31 @@
-# GET (спроба отримати з кешу або з http.cat)
-curl -v http://localhost:3000/200 --output 200.jpg
+# 1️⃣  Запуск сервера (приклад)
+# Використовуємо nodemon для автоматичного перезапуску
+npx nodemon index.js -- -h localhost -p 3000 -c cache
 
-# PUT (додати вручну у кеш)
+# 2️⃣  GET — отримати картинку
+
+# Якщо в кеші немає файлу, сервер завантажить її з https://http.cat
+# і збереже локально у теку cache/
+curl http://localhost:3000/200
+curl -v http://localhost:3000/200 --output 200.jpg
+# Тепер повторний запит має повернути її вже з кешу
+curl -v http://localhost:3000/200 --output 200_cached.jpg
+
+
+# 3️⃣  PUT — додати або замінити картинку у кеші
+# Приклад: завантажуємо існуючий файл з комп’ютера у кеш сервера
 curl -X PUT --data-binary "@200.jpg" http://localhost:3000/200
 
-# DELETE
+
+# 4️⃣  DELETE — видалити файл з кешу
+
 curl -X DELETE http://localhost:3000/200
+
+
+# 5️⃣  Перевірка помилок
+
+# Некоректний метод (очікується 405)
+
+curl -X POST http://localhost:3000/200
+curl.exe -v http://localhost:3000/404
+curl.exe -v http://localhost:3000/500
