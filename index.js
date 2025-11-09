@@ -3,6 +3,7 @@ import { Command } from "commander";
 import fs from "fs";
 import path from "path";
 import { promises as fsp } from "fs";
+import superagent from "superagent";
 const program = new Command();
 
 program
@@ -58,3 +59,23 @@ server.on("request", async (req, res) => {
     res.end("Not Found");
   }
 });
+
+
+
+if (req.method === "GET") {
+  try {
+    const data = await fsp.readFile(target);
+    res.writeHead(200, { "Content-Type": "image/jpeg" });
+    res.end(data);
+  } catch {
+    try {
+      const response = await superagent.get(`https://http.cat/${code}`);
+      await fsp.writeFile(target, response.body);
+      res.writeHead(200, { "Content-Type": "image/jpeg" });
+      res.end(response.body);
+    } catch {
+      res.writeHead(404);
+      res.end("Not Found");
+    }
+  }
+}

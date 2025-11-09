@@ -1,0 +1,8 @@
+# GET (спроба отримати з кешу або з http.cat)
+curl -v http://localhost:3000/200 --output 200.jpg
+
+# PUT (додати вручну у кеш)
+curl -X PUT --data-binary "@200.jpg" http://localhost:3000/200
+
+# DELETE
+curl -X DELETE http://localhost:3000/200
