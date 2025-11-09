@@ -2,7 +2,7 @@ import http from "http";
 import { Command } from "commander";
 import fs from "fs";
 import path from "path";
-
+import { promises as fsp } from "fs";
 const program = new Command();
 
 program
@@ -25,4 +25,36 @@ const server = http.createServer((req, res) => {
 
 server.listen(options.port, options.host, () => {
   console.log(`Server running at http://${options.host}:${options.port}/`);
+});
+
+
+const filePath = (code) => path.join(options.cache, `${code}.jpg`);
+
+server.on("request", async (req, res) => {
+  const code = req.url.slice(1); // наприклад /200 → 200
+  const target = filePath(code);
+
+  try {
+    if (req.method === "GET") {
+      const data = await fsp.readFile(target);
+      res.writeHead(200, { "Content-Type": "image/jpeg" });
+      res.end(data);
+    } else if (req.method === "PUT") {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      await fsp.writeFile(target, Buffer.concat(chunks));
+      res.writeHead(201);
+      res.end("Created");
+    } else if (req.method === "DELETE") {
+      await fsp.unlink(target);
+      res.writeHead(200);
+      res.end("Deleted");
+    } else {
+      res.writeHead(405);
+      res.end("Method Not Allowed");
+    }
+  } catch {
+    res.writeHead(404);
+    res.end("Not Found");
+  }
 });
